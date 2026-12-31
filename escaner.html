@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escáner de asistencia</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  body { font-family:system-ui,sans-serif; background:#3b0a45; color:#fff; margin:0; padding:16px; text-align:center; }
+  main { max-width:420px; margin:auto; }
+  input, button { width:100%; box-sizing:border-box; padding:14px; margin-top:10px; border:0; border-radius:10px; font-size:16px; }
+  button { background:#c2185b; color:#fff; font-weight:bold; }
+  #reader { border-radius:12px; overflow:hidden; }
+  #msg { margin-top:14px; padding:18px; border-radius:12px; font-size:20px; font-weight:bold; background:#fff; color:#3b0a45; }
+  #msg.ok { background:#dcfce7; color:#166534; }
+  #msg.tarde { background:#fef3c7; color:#854d0e; }
+  #msg.error { background:#fee2e2; color:#991b1b; }
+</style>
+</head>
+<body>
+<main>
+  <h2>Escáner de asistencia</h2>
+  <div id="login">
+    <input type="password" id="pin" inputmode="numeric" placeholder="Ingresa tu PIN">
+    <button onclick="entrar()">Abrir cámara</button>
+  </div>
+  <div id="reader"></div>
+  <div id="msg">Escribe tu PIN para empezar</div>
+</main>
+<script>
+  // PEGA AQUÍ el enlace de tu Web App (el que termina en /exec)
+  const API = '1Z4GwpOQ6RGxaccfOcY1JCd20pOSc-OPWKcCU33fnxR';
+
+  let pin = '', ocupado = false, ultimo = '', ultimoT = 0;
+  const $ = id => document.getElementById(id);
+
+  function aviso(tipo, texto) {
+    $('msg').className = tipo;
+    $('msg').textContent = texto;
+  }
+
+  // Sin cabeceras extra, para que Apps Script acepte la petición
+  async function llamar(datos) {
+    try {
+      const r = await fetch(API, { method: 'POST', body: JSON.stringify(datos) });
+      return await r.json();
+    } catch (e) {
+      return { ok: false, msg: 'Sin conexión con la hoja. Revisa tu internet y el enlace /exec.' };
+    }
+  }
+
+  async function entrar() {
+    pin = $('pin').value.trim();
+    aviso('', 'Verificando...');
+    const res = await llamar({ accion: 'login', pin });
+    if (!res.ok) return aviso('error', res.msg);
+    try {
+      await new Html5Qrcode('reader').start({ facingMode: 'environment' }, { fps: 10, qrbox: 230 }, leer);
+      $('login').style.display = 'none';
+      aviso('', 'Apunta al QR');
+    } catch (e) {
+      aviso('error', 'No se pudo abrir la cámara: ' + e);
+    }
+  }
+
+  async function leer(codigo) {
+    if (ocupado || (codigo === ultimo && Date.now() - ultimoT < 6000)) return;
+    ocupado = true;
+    aviso('', 'Registrando ' + codigo + '...');
+    const res = await llamar({ accion: 'marcar', pin, codigo });
+    if (res.ok) {
+      aviso(res.condicion === 'Presente' ? 'ok' : 'tarde',
+        res.condicion.toUpperCase() + ': ' + res.nombre + (res.ascendio ? ' (¡ya es Fijo!)' : ''));
+    } else {
+      aviso('error', res.msg);
+    }
+    if (navigator.vibrate) navigator.vibrate(res.ok ? 150 : [80, 80, 80]);
+    ultimo = codigo;
+    ultimoT = Date.now();
+    ocupado = false;
+  }
+</script>
+</body>
+</html>
